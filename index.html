@@ -1,0 +1,269 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>烽火山河｜蜀漢征途</title>
+<style>*{margin:0}body{background:#080f11;display:grid;place-items:center;height:100dvh}canvas{width:min(100vw,160dvh);aspect-ratio:1.6;touch-action:manipulation;box-shadow:0 0 50px black}body{overflow:hidden;background:#080f11;color:#edc985;font:17px system-ui}canvas{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);height:auto;display:block;-webkit-user-select:none;user-select:none}#msg{position:fixed;z-index:3;max-width:85vw;text-align:center;background:#10191c;padding:15px}
+@media (orientation:portrait){canvas{width:min(100dvh,160vw);transform:translate(-50%,-50%) rotate(90deg)}}
+</style><div id="msg">烽火山河載入中… 若畫面停在這裡，請改用遊戲網址開啟，檔案預覽可能無法執行遊戲。</div>
+<canvas width="1280" height="800" aria-label="烽火山河，橫向遊玩，點選武將後點相鄰城池"></canvas>
+<script>
+window.addEventListener('error',function(e){let box=document.getElementById('msg');box.hidden=false;box.textContent='遊戲啟動失敗　'+e.message+'（第 '+e.lineno+' 行）'});
+</script><script>
+(function(){
+'use strict';
+const cv=document.querySelector('canvas'),ctx=cv.getContext('2d'),gold='#edc985',ivory='#f6e6c7',ink='#10191c',muted='#b6b19d',colors=['#90928b','#4982c8','#389b76','#c45543'],light=['#d0cec1','#97caff','#8fe1bb','#ffa58a'],nation='野魏蜀吳',terrain=['平原','山地','水域','城池'],types=['重盾','霜刃','長弓'],skills=['鐵壁反擊','寒冰突刺','連環箭雨'],forms=['攻擊・鋒矢','突擊・雁行','防守・方圓'],spells=['火攻','落石','水攻','空城計'],build=['農田','兵營','民居','木場'],res=['銀幣','木材','糧食'],PI=Math.PI,{sin,cos,min,max,floor,random:r}=Math;
+let c=ctx,S,hits=[],mouse=[-1,-1],audio,last=0;
+function rect(x,y,w,h,f,s){c.fillStyle=f;c.fillRect(x,y,w,h);if(s){c.strokeStyle=s;c.lineWidth=1;c.strokeRect(x+.5,y+.5,w-1,h-1)}}
+function grad(y,h,...a){let g=c.createLinearGradient(0,y,0,y+h);a.forEach((v,i)=>g.addColorStop(i/(a.length-1),v));return g}
+function path(p){c.beginPath();c.moveTo(...p[0]);for(let a of p.slice(1))c.lineTo(...a)}
+function line(p,f,w=1){path(p);c.strokeStyle=f;c.lineWidth=w;c.stroke()}
+function poly(p,f,s,w=1){path(p);c.closePath();c.fillStyle=f;c.fill();if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke()}}
+function oval(x,y,w,h,f,s,b=1){c.beginPath();c.ellipse(x,y,w,h,0,0,PI*2);c.fillStyle=f;c.fill();if(s){c.lineWidth=b;c.strokeStyle=s;c.stroke()}}
+function txt(t,x,y,n=18,f=ivory,a='center',bold=true){c.fillStyle=f;c.font=(bold?'bold ':'')+n+'px "Kaiti TC",KaiTi,"Noto Serif CJK TC","Microsoft JhengHei",serif';c.textAlign=a;c.textBaseline='middle';c.fillText(t,x,y)}
+function at(x,y,k,fn,dir=1){c.save();c.translate(x,y);c.scale(dir*k,k);fn();c.restore()}
+function hit(x,y,w,h,fn){if(fn)hits.push({x,y,w,h,fn});return fn&&mouse[0]>=x&&mouse[0]<=x+w&&mouse[1]>=y&&mouse[1]<=y+h}
+function btn(x,y,w,h,t,fn,on=false,n=17){let hover=hit(x,y,w,h,fn);rect(x,y,w,h,grad(y,h,...(on?['#ad6a36','#71311f']:hover?['#665538','#302c24']:['#2b3738','#121b20'])),fn?hover?'#ffdf96':on?gold:'#967950':'#434642');rect(x+3,y+3,w-6,h-6,'transparent',fn?'#f9cf7530':'transparent');txt(t,x+w/2,y+h/2,n,fn?on?'#fff0c7':gold:'#797d78')}
+function beep(f=400,d=.09){if(S.mute||!audio)return;let a=audio,o=a.createOscillator(),g=a.createGain();o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*.45,a.currentTime+d);o.connect(g);g.connect(a.destination);g.gain.value=.055;g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.start();o.stop(a.currentTime+d)}
+function note(t){S.msg=t;S.until=S.t+3}
+function unit(f,id,name,type,hp=400){return {f,id,name,type,hp,lv:1,used:false,slow:0,guard:0,road:null,dead:0}}
+function reset(){
+ S={t:0,speed:1,mute:false,page:0,modal:'',sel:8,pick:null,spell:-1,cd:[0,0,0,0],lv:[1,1,1,1],money:[500,420,800],tax:0,fast:0,ai:7,loot:18,logs:[],end:'',cities:[],army:[],box:[],rush:false};
+ let names='天水 長安 洛陽 鄴城 漢中 上庸 宛城 壽春 成都 永安 襄陽 建業 江州 武陵 長沙 柴桑'.split(' ');
+ let xy=[[125,164],[367,144],[636,162],[886,145],[212,292],[480,279],[727,301],[927,286],[105,438],[349,435],[592,422],[859,444],[200,572],[458,568],[697,576],[935,563]];
+ names.forEach((name,i)=>{let f=Number('0111201022032033'[i]);let a={i,name,f,x:xy[i][0],y:xy[i][1],land:Number('1033100230203102'[i]),near:[],ward:0,fx:-1,expire:0,b:null,mil:unit(f,i,'守軍',i%3,f?200:140)};S.cities.push(a)});
+ for(let [i,j] of [[0,1],[1,2],[2,3],[4,5],[5,6],[6,7],[8,9],[9,10],[10,11],[12,13],[13,14],[14,15],[0,4],[1,4],[1,5],[2,5],[2,6],[3,7],[4,8],[4,9],[5,9],[5,10],[6,10],[6,11],[7,11],[8,12],[9,12],[9,13],[10,13],[10,14],[11,14],[11,15]]){city(i).near.push(j);city(j).near.push(i)}
+ S.army=['張飛','關羽','黃忠','趙雲','夏侯惇','張遼','夏侯淵','徐晃','周泰','甘寧','太史慈','呂蒙'].map((n,i)=>unit(i<4?2:i<8?1:3,[8,9,4,12,6,1,2,3,11,14,15,11][i],n,i%4%3));
+ S.box=[3];last=0;note('選下方武將，再點金圈相鄰城池出征')
+}
+const city=i=>S.cities[i],own=()=>S.army.slice(0,4),count=f=>S.cities.filter(a=>a.f===f).length,station=a=>S.army.filter(u=>u.id===a.i&&!u.road&&u.hp>0),troops=a=>station(a).concat(a.mil.hp>0?[a.mil]:[]),visible=a=>a.f===2||a.near.some(i=>city(i).f===2)||own().some(u=>u.hp&&(u.id===a.i||u.road?.to===a.i)),front=(a,f)=>troops(a).find(u=>u.f===f),rows=u=>Math.ceil(u.hp/100);
+function log(t){S.logs.unshift(t);S.logs.length=min(3,S.logs.length)}
+function clash(a){
+ let us=troops(a),fs=[...new Set(us.map(u=>u.f))];
+ if(fs.length<2){
+ if(fs.length&&fs[0]!==a.f){a.f=fs[0];a.mil=unit(a.f,a.i,'守軍',a.i%3,55);a.ward=0;a.fx=-1;log(nation[a.f]+'軍奪下'+a.name);if(a.f===2){S.money[0]+=80;note('攻克'+a.name+'　銀幣 +80')}}
+ if(a.b){for(let u of us){u.used=false;u.guard=0}a.b=null;if(S.page===2&&S.sel===a.i){S.page=0;note(a.name+' 戰事結束')}}return}
+ if(!a.b||(fs.includes(2)&&a.b.l!==2)||!fs.includes(a.b.l)||!fs.includes(a.b.r)){
+ let l=fs.includes(2)?2:fs[0],right=fs.find(f=>f!==l);
+ a.b={l,r:right,time:0,form:0,enemy:floor(r()*3),round:1,burst:-5,banner:-5,label:'',fx:[],result:''};log(a.name+' 兩軍交鋒')}
+}
+function hurt(u,d){if(!u||!u.hp)return;let before=rows(u);u.hp=max(0,u.hp-d);if(rows(u)<before)u.advance=S.t;if(!u.hp){u.dead=S.t+16;u.used=false;u.guard=0}}
+function travel(u,a){let from=city(u.id);u.road={from:u.id,to:a.i,t:0,len:4+(u.slow>S.t?2:0)};u.used=false;u.guard=0;clash(from)}
+function canRush(u){if(!u||u.road||!u.hp)return false;let a=city(u.id),all=station(a),e=all.filter(v=>v.f!==2).length;return a.b&&e&&all.length-e>=2.5*e&&a.near.some(i=>city(i).f!==2)}
+function clearPick(){S.pick=null;S.rush=false;S.spell=-1}
+function page(p){clearPick();S.page=p}
+function select(u){if(S.pick===u){clearPick();return}page(0);S.sel=u.id;if(u.road||!u.hp)return note(u.road?'行軍中，抵達後可調兵':'整軍中');S.pick=u;note('選擇相鄰城池移動、進攻或撤退')}
+function target(a){
+ if(S.spell>=0)return cast(a);
+ let u=S.pick;
+ if(u&&u.id!==a.i){
+ let src=city(u.id);if(!src.near.includes(a.i))return note('只能派往金圈標記的相鄰城池');
+ if(src.b&&a.f!==2&&!(S.rush&&canRush(u)))return note('交戰中只能撤入友城，或先按突進');
+ if(S.rush&&a.f===2)return note('突進請選敵方或中立城');
+ travel(u,a);note(u.name+(S.rush?' 突進':a.f!==2?' 進攻':src.b?' 撤往':' 移往')+a.name);clearPick();S.sel=a.i;return}
+ clearPick();S.sel=a.i;if(a.b&&visible(a))page(2)
+}
+function cast(a){let k=S.spell;if(!visible(a))return note('迷霧尚未散去');if(k===3){if(a.f!==2)return note('僅可保護蜀城');a.ward=S.t+30}
+ else{if(a.land!==k)return note('請選擇'+terrain[k]+'地形');let enemies=troops(a).filter(u=>u.f!==2);if(!enemies.length)return note('城內沒有敵人');a.fx=k;a.expire=S.t+[9,3,7][k];for(let u of enemies){hurt(u,[12,115,98][k]);if(k===2)u.slow=S.t+10}clash(a)}
+ S.cd[k]=S.t+[22,23,26,55][k];note(a.name+'・'+spells[k]);S.spell=-1;beep(160,.35)}
+function spark(b,label){b.burst=S.t;b.result=label;b.fx=Array.from({length:label?62:22},()=>[r()*6.28,45+r()*230,r()*60]);beep(label?126:215,.22)}
+function special(a,u){let b=a.b;if(!b||u.used||!u.hp)return;u.used=true;b.banner=S.t;b.label=u.name+'　'+skills[u.type];b.kind=u.type;
+ for(let v of troops(a))if(v.f!==2){hurt(v,[92,105,132][u.type]);if(u.type===1)v.slow=S.t+9}
+ if(!u.type)u.guard=S.t+8;spark(b,'戰法');clash(a)}
+function fight(a,dt){
+ let b=a.b,l=front(a,b.l),v=front(a,b.r);if(!l||!v)return clash(a);
+ let prev=b.time;b.time+=dt;
+ if(prev<3&&b.time>=3){
+ let adv=(b.enemy-b.form+3)%3;
+ function damage(x,y,win){return Math.round((win?94:43)*(1+.15*(x.lv-1))*(x.slow>S.t?.62:1)*(y.type===0?.86:1)*(y.guard>S.t?.35:1)*(x.type===a.land?1.12:1))}
+ let dl=damage(v,l,adv===2),dr=damage(l,v,adv===1);hurt(l,dl);hurt(v,dr);
+ if(l.type===1)v.slow=max(v.slow,S.t+4.6);if(v.type===1)l.slow=max(l.slow,S.t+4.6);
+ if(S.page===2&&S.sel===a.i)spark(b,['','克制！','受制！'][adv]);clash(a)}
+ if(b.time>=3.95){b.time=0;b.round++;b.enemy=floor(r()*3);if(b.l!==2)b.form=floor(r()*3)}
+}
+function tick(d){
+ S.t+=d;let t=S.t;
+ S.money.forEach((_,i)=>S.money[i]+=d*(1.5*S.lv[[2,3,0][i]]+count(2)*.25));
+ for(let u of S.army){
+ if(!u.hp){if(t>=u.dead){let a=S.cities.find(a=>a.f===u.f&&!a.b)||S.cities.find(a=>a.f===u.f);if(a){u.id=a.i;u.hp=100;u.used=false;clash(a)}}continue}
+ if(u.road){let m=u.road;m.t+=d;if(m.t>=m.len){let a=city(m.to);if(a.ward>t&&u.f!==2){[m.from,m.to]=[m.to,m.from];m.t=0;continue}u.id=a.i;u.road=null;clash(a)}}
+ else if(!city(u.id).b&&u.hp<400){let n=min(400-u.hp,d*(u.f===2?6*S.lv[1]:6),u.f===2?S.money[2]:400);if(u.f===2)S.money[2]-=n;u.hp+=n}
+ }
+ for(let a of S.cities){
+ if(a.expire<=t)a.fx=-1;
+ if(a.fx===0){for(let u of troops(a))if(u.f!==2)hurt(u,14*d);clash(a)}
+ if(a.b)fight(a,d);else if(a.f&&a.fx<0&&a.mil.dead<=t)a.mil.hp=min(200,a.mil.hp+d*1.5)
+ }
+ if(S.pick&&!S.pick.hp)clearPick();if(S.rush&&!canRush(S.pick))S.rush=false;
+ if(t>S.ai){S.ai=t+8+r()*4;for(let f of [1,3]){
+ let moves=[];for(let u of S.army)if(u.f===f&&u.hp>195&&!u.road&&!city(u.id).b)for(let i of city(u.id).near){let a=city(i);if(a.ward>t)continue;moves.push({u,a,s:r()*4+(a.f===f?(a.b?6:a.near.some(j=>city(j).f!==f)?1:-4):a.f===2?2:5)})}
+ let m=moves.sort((a,b)=>b.s-a.s)[0];if(m)travel(m.u,m.a)}}
+ S.box=S.box.filter(i=>!visible(city(i)));
+ if(t>S.loot){S.loot=t+27;let a=S.cities.filter(a=>!visible(a)&&!S.box.includes(a.i));if(a.length&&S.box.length<3)S.box.push(a[floor(r()*a.length)].i)}
+ if(count(2)===16)S.end='一統山河';else if(!count(2)&&!own().some(u=>u.hp))S.end='蜀漢失守'
+}
+// 山河圖卷
+function tree(x,y,k){at(x,y,k,()=>{rect(-1,-13,3,15,'#493c2b');for(let i=0;i<3;i++){let h=-i*6,w=9-2*i;poly([[-w,h],[0,h-15],[w,h]],['#1e3931','#2d5040','#466444'][i]);line([[-w,h],[0,h-15]],'#89905b',1.3)}})}
+function mountain(x,y,k){at(x,y,k,()=>{poly([[-79,0],[-43,-25],[-33,-46],[-21,-52],[0,-91],[20,-64],[32,-31],[68,0]],grad(-91,91,'#b0ad8a','#5b6957','#394f4000'));poly([[0,-91],[20,-64],[33,-29],[64,-2],[16,-22],[6,-50],[-4,-37]],'#263e3dcc');line([[-45,-23],[-20,-53],[0,-91],[7,-68]],'#cac098',2);for(let j=0;j<5;j++)line([[-1-j*4,-78+j*7],[-16-j*6,-35+j*4]],'#ded9ac45',2)})}
+function paper(){
+ let m=document.createElement('canvas');m.width=1030;m.height=660;c=m.getContext('2d');let seed=13,R=()=>((seed=seed*16807%2147483647)/2147483647);
+ rect(0,0,1030,660,grad(0,660,'#273d39','#69734b','#7d794b','#394f3c'));
+ for(let i=0;i<650;i++)oval(R()*1030,R()*670,R()*75,10+R()*25,R()<.5?'#cfa6580d':'#153a320f');
+ for(let i=0;i<26000;i++){let x=R()*1030,y=R()*660;line([[x,y],[x+R()*5,y-R()*4]],R()<.5?'#182d282d':'#ede7a72f')}
+ for(let [x,y,k] of [[0,260,1],[293,190,.75],[552,232,1],[935,228,.65],[245,408,.9],[35,610,1],[534,585,.8],[814,650,1]])for(let j=0;j<7;j++)mountain(x+R()*130,y+R()*35,k*(.45+R()*.7));
+ for(let i=0;i<72;i++){let x=R()*1030,y=R()*660;for(let j=0;j<12;j++)tree(x+R()*65,y+R()*32,.35+R()*.64)}
+ let river=[];for(let x=-10;x<1050;x+=3)river.push([x,345+sin(x/80)*42+31*sin(x/139)+x*.094]);
+ c.lineJoin='round';for(let [w,f] of [[55,'#283c32'],[49,'#b6a473'],[44,'#386061'],[36,'#437b80'],[22,'#498489']])line(river,f,w);
+ for(let [x,y] of river)line([[x,y+=R()*32-16],[x+R()*13,y-1]],'#c8e6cf6a');
+ for(let a of S.cities)for(let j of a.near)if(j>a.i){let b=city(j),p=[[a.x,a.y],[b.x,b.y]];line(p,'#2c2823aa',10);line(p,'#887355',7);c.setLineDash([5,2]);line(p,'#c7b186',5);c.setLineDash([])}
+ c=ctx;return m
+}
+function roof(y,w,f){poly([[-w,y-5],[-w*.69,y-4],[-w*.38,y-14],[w*.38,y-14],[w*.69,y-4],[w,y-5],[w-6,y+2],[-w+6,y+2]],grad(y-14,16,f,'#182631'),ink,1.6);for(let i=-6;i<=6;i++)line([[i*w/16,y-12],[i*w/7,y]],'#cddfc148',1.4);line([[-w,y-5],[-w+6,y+1],[w-6,y+1],[w,y-5]],'#ce9e59',2);line([[-w*.46,y-15],[w*.46,y-15]],gold,2)}
+function tower(x,y,k,f,levels=2){at(x,y,k,()=>{
+ oval(0,4,49,13,'#0a151984');for(let side of [-1,1]){rect(side*30-10,-18,20,21,'#a38966',ink);roofSide(side)}
+ function roofSide(s){at(s*30,-18,.43,()=>roof(0,36,colors[f]))}
+ rect(-34,-17,68,24,grad(-17,24,'#cfb88c','#71634f'),ink);for(let i=-30;i<=30;i+=10)rect(i-4,-21,8,7,'#c9b48b',ink);
+ for(let j=0;j<levels;j++){let y=-18-j*15,w=25-j*4;rect(-w+5,y-14,2*w-10,14,'#652f20',ink);for(let i=-w+8;i<w-5;i+=8)rect(i,y-10,4,8,'#f3bd63',ink);roof(y-12,w+5,colors[f])}
+ oval(0,-4,9,10,'#221d1b',gold);rect(-8,-5,16,12,'#251e1b');line([[-36,7],[36,7]],'#c5aa79',2)
+ })}
+function flag(x,y,f,k=1){at(x,y,k,()=>{let w=sin(4*S.t+x)*3;line([[0,4],[0,-48]],'#302214',3);oval(0,-49,3,3,gold);poly([[0,-46],[27,-46+w],[24,-34],[28,-18+w],[0,-19]],colors[f],gold);txt(nation[f],13,-32,16,'white')})}
+function arrow(x,y,X,Y,f,w=2){line([[x,y],[X,Y]],f,w);let a=Math.atan2(Y-y,X-x);poly([[X,Y],[X-11*cos(a-.42),Y-11*sin(a-.42)],[X-11*cos(a+.42),Y-11*sin(a+.42)]],f)}
+function world(){
+ c.drawImage(map,0,0);let t=S.t;
+ for(let a of S.cities){let {x,y,f,i}=a,u=S.pick,ok=u&&city(u.id).near.includes(i)&&(!city(u.id).b|| (S.rush?f!==2:f===2)),mark=S.spell>=0&&(S.spell===3?f===2:a.land===S.spell)&&visible(a);
+ if(ok||mark||S.sel===i)oval(x,y,59+3*sin(4*t),23,'#ffcc551d',ok||mark?'#ffdc76':ivory,3);
+ tower(x,y,.84,f,a.land===3?3:2);flag(x+25,y-9,f,.88);
+ rect(x-65,y+9,130,29,'#111a1af5',colors[f]);rect(x-64,y+10,5,27,colors[f]);txt(a.name,x-28,y+23,18);txt(terrain[a.land],x+32,y+23,14,light[f]);
+ let n=station(a).length;if(n){oval(x-37,y-29,11,11,ink,gold);txt(n,x-37,y-29,14,gold)}
+ hit(x-65,y-61,130,101,()=>target(a));
+ if(a.ward>t){oval(x,y-20,57,51,'#69cfff33','#94dbff',3);txt(Math.ceil(a.ward-t),x,y-28)}
+ if(a.fx>=0)for(let j=0;j<15;j++){let q=(t*1.6+j*.618)%1,X=x+sin(j*14)*39;if(a.fx===0)poly([[X-7,y],[X+sin(t*9+j)*7,y-20-q*46],[X+9,y]],j%2?'#ffbd42be':'#f4451ac0');if(a.fx===1)oval(X,y-85+q*q*85,7,6,'#796959',ink,2);if(a.fx===2)oval(X,y-10+8*sin(t*6+j),19,5,'#3b8bd89c','#b5e6f4')}
+ if(a.b){rect(x-29,y-64,58,24,'#892f20',gold);txt('交戰',x,y-52,15)}
+ }
+ for(let a of S.cities)if(!visible(a)){let g=c.createRadialGradient(a.x,a.y,34,a.x,a.y,154);g.addColorStop(0,'#0e1722b3');g.addColorStop(.53,'#1a222c99');g.addColorStop(1,'#17253100');rect(a.x-180,a.y-180,360,360,g)}
+ for(let i of S.box){let {x,y}=city(i);y-=18+4*sin(t*3);oval(x,y,29,23,'#ffce4833');rect(x-17,y-13,34,26,'#924321',gold);rect(x-18,y-12,36,10,'#c68331',gold);rect(x-4,y-6,8,11,gold,ink);hit(x-28,y-24,56,48,()=>{S.box=S.box.filter(j=>j!==i);S.money=S.money.map(v=>v+120);note('軍資箱・三項資源各 +120');beep(920)})}
+ for(let u of S.army)if(u.road){let m=u.road,a=city(m.from),b=city(m.to);if(u.f!==2&&!visible(a)&&!visible(b))continue;let q=m.t/m.len,x=a.x+(b.x-a.x)*q,y=a.y+(b.y-a.y)*q;
+ c.setLineDash([9,6]);c.lineDashOffset=-t*25;arrow(x,y,b.x,b.y,light[u.f],4);c.setLineDash([]);soldier(x,y,.68,u,1,t*10,0);rect(x-31,y-62,62,21,ink,colors[u.f]);txt(u.name,x,y-52,13,light[u.f])}
+}
+function soldier(x,y,k,u,dir,step,attack,portrait=false){
+ let f=colors[u.f],steel=u.type===1?'#c7effd':'#cad1c6',dark='#10151b',z=sin(step)*4;
+ at(x,y,k,()=>{oval(0,0,22,6,'#0d11175c');
+ for(let s of [-1,1]){let X=s*(8+z);line([[s*5,-20],[X,-5],[X+5,-3]],dark,9);line([[s*5,-18],[X,-7]],'#77706a',5)}
+ c.translate(0,-Math.abs(z)*.65);
+ poly([[-9,-39],[-27-z,-12],[-18,-14],[-12,-6],[6,-33]],f,dark,2);
+ poly([[-12,-36],[11,-36],[16,-14],[0,-10],[-15,-14]],grad(-36,22,f,'#1d2931'),dark,2);
+ for(let j=0;j<3;j++)line([[-10,-31+6*j],[1,-28+6*j],[11,-31+6*j]],'#c2b388',1.6);
+ oval(0,-45,12,13,'#d3915d',dark,2);poly([[-11,-45],[-4,-39],[10,-40],[5,-27],[-6,-31]],'#2d2323');line([[2,-46],[9,-47]],dark,2.5);
+ poly([[-14,-44],[-12,-55],[-3,-61],[8,-59],[14,-48],[-2,-49],[-9,-38]],grad(-61,20,steel,'#35404c'),dark,2);
+ poly([[-3,-59],[-8,-68],[-19,-67],[-10,-72],[0,-69],[2,-58]],f,dark,1.6);line([[-1,-60],[2,-49],[14,-49]],gold,2);
+ oval(-11,-32,9,7,steel,dark,2);
+ if(portrait)return;
+ line([[7,-31],[18,-24],[21+attack*7,-29]],dark,8);
+ c.save();c.translate(20+attack*7,-27);
+ if(u.type===2){line([[-3,-23],[6,-14],[10,0],[6,14],[-3,23]],'#462b1b',5);line([[-3,-23],[6,-14],[10,0],[6,14],[-3,23]],gold,2);line([[-3,-23],[-14+attack*12,0],[-3,23]],ivory)}
+ else{c.rotate(-.48+attack*2.18);if(u.type===1){c.shadowBlur=13;c.shadowColor='#58bfff'}
+ poly([[-3,0],[-3,-26],[4,-40],[4,-5]],steel,dark,1.5);line([[3,-37],[3,-5]],u.type===1?'#76eaff':'white',2);rect(-7,-5,14,4,gold,dark)}
+ c.restore();
+ if(!u.type){poly([[-21,-33],[-8,-37],[5,-33],[4,-15],[-8,-7],[-20,-15]],f,dark,3);line([[-19,-31],[-8,-34],[2,-31],[1,-17],[-8,-10],[-17,-17],[-19,-31]],gold,2);oval(-8,-23,5,5,gold,dark)}
+ },dir)}
+function battle(a){
+ let b=a.b,t=S.t,l=front(a,b.l),v=front(a,b.r),age=t-b.burst,h=t-b.banner,q=b.time;
+ let shake=age<.32&&b.result?6*(1-age/.32):0;c.save();c.beginPath();c.rect(0,66,1030,594);c.clip();c.translate(shake*sin(t*154),shake*cos(t*121));
+ rect(-10,0,1040,680,grad(0,650,'#c49763','#dcb574','#546155',['#766341','#746556','#3b6468','#625443'][a.land],'#302e25'));
+ oval(290,146,49,49,'#ffdc94');
+ for(let i=0;i<16;i++)mountain(i*62,212+sin(i)*21,1+sin(i*3)*.4);
+ for(let i=0;i<29;i++)tree(i*39,221+10*sin(i),1.3);
+ if(a.land===3)for(let i=0;i<11;i++)tower(i*94,212,1.2,a.f);
+ for(let i=0;i<520;i++){let x=i*293%1030,y=230+i*179%430;line([[x,y],[x+12,y-2]],i%2?'#e6d5a729':'#1519192a',2)}
+ for(let j=0;j<6;j++){flag(44+j*57,298-j*9,l.f,1.2);flag(693+j*54,490-j*13,v.f,1.2)}
+ let list=[],dash=q<2.45?0:q<3?(q-2.45)/.55:max(0,1-(q-3)/.78);
+ for(let [u,s,form] of [[l,1,b.form],[v,-1,b.enemy]]){
+ let n=rows(u);
+ for(let j=n-1;j>=0;j--)for(let k=0;k<4;k++){
+ let off=k-1.5,m=off*39,shift=[-Math.abs(off)*14,Math.abs(off)*12,-4][form],dist=112+j*83-dash*(j?28:67)-shift+max(0,1-(t-(u.advance??-1))/.38)*60;
+ let x=515-s*dist+m*.54,y=379+s*dist*.36+m*.75;
+ list.push({x,y,u,s,j,k})}
+ let x=s===1?68:724;rect(x-14,88,268,95,'#10181cea',colors[u.f]);txt(nation[u.f]+'・'+u.name+'　'+types[u.type],x,109,19,light[u.f],'left');
+ rect(x,128,238,9,'#080e13');rect(x,128,238*u.hp/400,9,colors[u.f]);txt(n+' 排  '+Math.ceil(u.hp)+' 兵　'+(u.slow>t?'減速':forms[form]),x,157,16,ivory,'left')
+ }
+ list.sort((a,b)=>a.y-b.y);
+ for(let {x,y,u,s,j,k} of list){
+ let swing=j?0:max(0,1-Math.abs(q-3)*4);
+ soldier(x,y,1.06,u,s,t*(dash?16:4)+k,swing);
+ if(!j&&u.type===2&&q>2.5&&q<3.1){let p=(q-2.5)/.6,X=x+s*(26+p*115),Y=y-31-s*p*45-35*sin(p*PI);arrow(X-s*45,Y+s*9,X,Y,ivory,2)}
+ if(!j&&u.type===0&&age<.24){for(let z=0;z<6;z++){let X=x+s*9,Y=y-26;line([[X,Y],[X+cos(z)*age*115,Y+sin(z)*age*115]],gold,2)}}
+ if(!j&&u.type===1&&swing){c.beginPath();c.arc(x+s*19,y-30,47,s>0?-1.6:1.6,s>0?.4:3.6);c.strokeStyle='#a5ecff';c.lineWidth=5*swing;c.stroke()}
+ }
+ if(age<.75){for(let [ang,speed,o] of b.fx){let x=515+age*speed*cos(ang),y=340+o+age*speed*sin(ang)+130*age*age;line([[x,y],[x+cos(ang)*12,y+sin(ang)*12]],o>26?gold:'#fff4ce',3)}
+ c.shadowColor='black';c.shadowBlur=6;txt(b.result,516,290-age*80,44,gold);c.shadowBlur=0}
+ if(h<1.6){for(let i=0;i<34;i++){let x=500+i*47%430,y=150+(i*39+h*520)%320;if(b.kind===2)arrow(x+37,y-80,x,y,gold);else if(b.kind===1)poly([[x,y],[x+18,y],[x+27,y-90]],'#9de8ffab');else oval(340,392,i*5+h*48,i*3+h*36,'transparent','#ffdb7555',2)}
+ rect(0,230,1030,90,'#12161be3',gold);txt(b.label,515,275,37,gold)}
+ c.restore();
+ txt('第 '+b.round+' 合',515,113,25,ink);txt(q<3?'接戰倒數 '+(3-q).toFixed(1):'兩軍交鋒',515,151,19,ink);
+ rect(0,570,1030,90,'#0e181de6');if(b.l===2){forms.forEach((f,i)=>btn(32+i*214,589,200,50,f,q<3?()=>b.form=i:null,b.form===i,20));txt('攻擊 → 突擊 → 防守 → 攻擊',844,614,17,gold)}
+ else txt('觀戰中　可由沙盤派軍增援',515,616,21);
+ txt(a.name+'・'+terrain[a.land],1155,102,23,gold);txt(b.l===2?'戰法每將限用一次':'國戰軍情',1155,143,16,muted);
+ let i=0;for(let u of station(a).sort((u,v)=>(v.f===2)-(u.f===2)).slice(0,5)){
+ let y=168+i++*85;portrait(u,1046,y);txt(u.name+' '+Math.ceil(u.hp),1110,y+13,16,light[u.f],'left');
+ if(u.f===2)btn(1109,y+29,153,36,u.used?'已施放':'戰法・'+skills[u.type],u.used?null:()=>special(a,u),!u.used,15);else txt(types[u.type],1112,y+47,16,muted,'left')}
+ btn(1051,601,208,40,'返回沙盤',()=>page(0))
+}
+function manor(){c.save();c.beginPath();c.rect(0,66,1030,594);c.clip();
+ rect(0,0,1030,660,grad(0,660,'#c89865','#818462','#414e39','#28372b'));
+ for(let i=0;i<10;i++)mountain(i*97,200,1.5);
+ for(let i=0;i<90;i++)tree(i*163%1030,180+i*97%420,1.5);
+ for(let i=0;i<4;i++){
+ let x=265+i%2*490,y=239+floor(i/2)*233,k=S.lv[i],cost=k*100;
+ at(x,y,1,()=>{poly([[-215,0],[0,-87],[215,0],[0,75]],'#69553d','#a78d5d',3);
+ for(let j=0;j<8;j++){let X=-123+j*35,Y=32-Math.abs(j-4)*9;if(!i){for(let m=0;m<6;m++)line([[X+m*4,Y],[X+m*4-5,Y-21]],'#dfb448',3)}
+ if(i===1)flag(X,Y,2,.8);if(i===3)tree(X,Y,1.65);if(i===2)tower(X,Y,.46,0,1)}
+ if(k===1){rect(-39,-50,78,50,'#a57648',ink);for(let j=-36;j<38;j+=7)rect(j,-49,3,48,'#694631');rect(-10,-32,20,32,ink);roof(-47,56,'#b49154')}
+ else{tower(0,-4,1.1+k*.09,2,k-1);if(k>=4)for(let z of [-1,1])tower(z*90,1,.8,2,k-2)}
+ });
+ btn(x-177,y+61,354,45,build[i]+'  Lv.'+k+(k<5?'　升級  木材 '+cost:'　已滿級'),k===5?null:()=>{if(S.money[1]<cost)return note('木材不足');S.money[1]-=cost;S.lv[i]++;beep(770)},false,18)}
+ c.restore();txt('蜀 漢 封 地',1155,106,23,gold);txt('慢慢來・自動累積中',1155,156,16);
+ res.forEach((n,i)=>txt(n+'　+'+(1.5*S.lv[[2,3,0][i]]+count(2)*.25).toFixed(2)+' / 秒',1155,198+i*38,17,gold));
+ txt('每將每秒募兵 '+S.lv[1]*6,1155,324,16);txt('休整時每兵消耗 1 糧',1155,354,15,muted);
+ for(let j=0;j<2;j++){let key=j?'fast':'tax',d=Math.ceil(S[key]-S.t);btn(1049,398+j*94,212,47,(j?'加速徵收':'徵收')+(d>0?'　'+d+' 秒':''),d>0?null:()=>{if(j&&S.money[0]<70)return note('銀幣不足');S[key]=S.t+(j?8:22);S.money=S.money.map((v,i)=>v+(j&&!i?-70:(j?140:70)*S.lv[[2,3,0][i]]));note('徵收完成');beep(830)},true);txt(j?'花 70 銀換木材與糧食':'各資源 +70 × 建築等級',1155,464+j*94,15,muted)}
+}
+function portrait(u,x,y){rect(x,y,56,65,grad(y,65,colors[u.f],ink),gold);c.save();c.beginPath();c.rect(x+1,y+1,54,63);c.clip();soldier(x+31,y+91,1.23,u,1,0,0,true);c.restore()}
+function side(){
+ let a=city(S.sel),u=S.pick,t=S.t;
+ txt('文 官 計 策',1155,100,21,gold);
+ spells.forEach((s,i)=>{let d=Math.ceil(S.cd[i]-t);btn(1048,126+i*49,214,41,s+'　'+(d>0?d+' 秒':i===3?'我方':terrain[i]),d>0?null:()=>{let k=S.spell;clearPick();S.spell=k===i?-1:i;if(S.spell>=0)note('點選目標城池施放'+s)},S.spell===i)});
+ line([[1049,338],[1261,338]],'#866b44');
+ txt(a.name+'　'+(visible(a)?nation[a.f]+'・'+terrain[a.land]:'迷霧'),1155,368,21,gold);
+ txt(visible(a)?'駐軍 '+Math.ceil(troops(a).reduce((s,u)=>s+u.hp,0))+'　武將 '+station(a).length:'推進以取得情報',1155,401,16);
+ if(u){
+ txt(u.name+'・'+types[u.type]+'  Lv.'+u.lv,1155,438,18,light[2]);let cost=120*u.lv;
+ btn(1047,463,216,40,u.lv===5?'裝備滿級':'強化裝備　銀 '+cost,u.lv===5?null:()=>{if(S.money[0]<cost)return note('銀幣不足');S.money[0]-=cost;u.lv++;note('裝備強化・攻擊提升 15%')});
+ btn(1047,513,216,40,S.rush?'取消突進':'突進　需 2.5 倍武將',canRush(u)?()=>{S.rush=!S.rush;note('選相鄰敵城突進')}:null,S.rush,16);
+ if(!a.b&&u.hp<400)btn(1047,609,216,39,'募兵 +100　銀 30',()=>{let n=min(100,400-u.hp);if(S.money[0]<30||S.money[2]<n)return note('需 30 銀及每兵 1 糧');S.money[0]-=30;S.money[2]-=n;u.hp+=n;note('新兵入列')});
+ btn(1047,565,216,40,a.b?'撤退・點相鄰蜀城':'取消選將',()=>{if(a.b){S.rush=false;note('點選鄰近我城撤退')}else clearPick()});
+ }else{
+ if(a.b&&visible(a))btn(1049,425,212,43,'進入戰場',()=>page(2),true);
+ else txt(visible(a)?station(a).map(v=>v.name).join(' ').slice(0,13):'尋找金色軍資箱',1155,442,16,muted);
+ txt('軍 情',1155,497,18,gold);S.logs.forEach((s,i)=>txt(s,1155,532+i*31,16))}
+}
+function drawHUD(){
+ rect(0,0,1280,66,grad(0,66,'#253035','#10191c'));rect(0,64,1280,2,'#ba9455');
+ rect(16,13,39,39,'#952f21',gold);txt('蜀',35,32,26);txt('烽火山河',127,32,27,gold);
+ [...res,'兵力'].forEach((s,i)=>{let x=218+i*113;txt(s,x,32,15,muted,'left');txt(i===3?floor(own().reduce((v,u)=>v+u.hp,0)):floor(S.money[i]),x+40,32,19,ivory,'left')});
+ for(let i=1;i<4;i++)txt(nation[i]+' '+count(i),642+i*68,32,19,light[i]);
+ btn(892,12,66,41,S.speed+'×',()=>S.speed=3-S.speed);btn(967,12,83,41,S.mute?'開音效':'靜音',()=>S.mute=!S.mute);btn(1059,12,76,41,'玩法',()=>S.modal='help');btn(1144,12,120,41,'重新開始',()=>S.modal='reset');
+ rect(0,660,1280,140,grad(660,140,'#233033','#0b1417'),'#a68653');
+ own().forEach((u,i)=>{let x=13+i*252,y=679;let hover=hit(x,y,241,103,()=>select(u));rect(x,y,241,103,S.pick===u?'#4d402b':hover?'#303f3b':'#142123',S.pick===u?gold:'#786646');portrait(u,x+11,y+13);
+ txt(u.name,x+80,y+24,21,gold,'left');txt(types[u.type]+' Lv.'+u.lv,x+221,y+24,15,muted,'right');txt(!u.hp?'整軍 '+Math.ceil(u.dead-S.t)+' 秒':u.road?'前往 '+city(u.road.to).name:city(u.id).name+(city(u.id).b?'・交戰':''),x+80,y+57,16,ivory,'left');txt(Math.ceil(u.hp),x+222,y+57,16,light[2],'right');rect(x+12,y+85,216,6,'#080f13');rect(x+12,y+85,216*u.hp/400,6,'#58ad84')});
+ btn(1038,674,225,50,'國 戰 沙 盤',()=>page(0),S.page===0,21);btn(1038,733,225,50,'封 地 內 政',()=>page(1),S.page===1,21);
+ if(S.until>S.t){rect(233,S.page?69:615,554,34,'#0e171de8','#987849');txt(S.msg,510,S.page?86:632,16,gold)}
+}
+function modal(){
+ hits=[];rect(0,0,1280,800,'#060d12bb');rect(300,150,680,500,grad(150,500,'#27383b','#0e181d'),gold);
+ let help=S.modal==='help';txt(S.end||(help?'行 軍 要 略':'重新開始？'),640,210,32,gold);
+ if(help){['統一十六城即勝。點下方蜀將，再點相鄰城池移動或進攻。','點交戰城進場。攻擊剋突擊，突擊剋防守，防守剋攻擊。','接戰前可改陣，每將每場可用一次戰法。戰事在背景繼續。','選交戰武將可撤往鄰接蜀城。人數達敵將 2.5 倍可突進。','火攻持續灼燒，落石重創，水攻減速，空城計擋援軍 30 秒。','封地自動募兵。敗將 16 秒後回城。選武將可用銀幣強化。','點迷霧寶箱得資源。關閉本頁後進度不保留。'].forEach((t,i)=>txt(t,640,270+i*41,17));btn(534,568,212,50,'繼續',()=>S.modal='',true)}
+ else{txt(S.end?'本局歷時 '+floor(S.t)+' 秒':'本局進度將清除。',640,352,22);if(!S.end)btn(416,514,208,56,'取消',()=>S.modal='');btn(S.end?536:658,514,208,56,'重開戰局',reset,true)}
+}
+function draw(){hits=[];rect(0,0,1280,800,ink);c.save();c.beginPath();c.rect(0,66,1030,594);c.clip();if(!S.page)world();c.restore();if(!S.page)side();else if(S.page===1)manor();else battle(city(S.sel));drawHUD();if(S.modal||S.end)modal()}
+function pointer(e){let a=cv.getBoundingClientRect();mouse=matchMedia("(orientation:portrait)").matches?[1280*(e.clientY-a.top)/a.height,800*(a.right-e.clientX)/a.width]:[1280*(e.clientX-a.left)/a.width,800*(e.clientY-a.top)/a.height];return hits.slice().reverse().find(h=>mouse[0]>=h.x&&mouse[0]<=h.x+h.w&&mouse[1]>=h.y&&mouse[1]<=h.y+h.h)}
+cv.onpointermove=e=>cv.style.cursor=pointer(e)?'pointer':'default';
+cv.onclick=e=>{let h=pointer(e);if(!h)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}h.fn();beep();draw()};
+function frame(now){let d=last?min(.05,max(0,(now-last)/1000)):0;last=now;if(!S.modal&&!S.end&&!document.hidden)tick(d*S.speed);draw();requestAnimationFrame(frame)}
+reset();const map=paper();draw();document.getElementById("msg").hidden=true;requestAnimationFrame(frame)
+})();
+</script></html>
